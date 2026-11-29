@@ -1036,6 +1036,7 @@ body.arranging .ordrag{opacity:.35;animation:none!important}
 .swlist button canvas{width:96px;height:54px;background:#fff;border-radius:4px}
 .swlist button[aria-selected="true"]{border-color:var(--blue);background:rgba(61,142,240,.18)}
 .swlist button span{max-width:100px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tipbox{border:1px solid var(--rule);border-radius:10px;padding:8px;margin:6px 0;display:flex;flex-direction:column;gap:4px}.tipbox[hidden]{display:none}.tiphead{display:flex;gap:10px;align-items:center}.tiphead canvas{width:48px;height:48px;border-radius:6px;background:#fff}.tiphead div{display:flex;flex-direction:column;font-size:12px}.tiphead span{opacity:.75}
 </style>
 
 <noscript>
@@ -1248,7 +1249,19 @@ body.arranging .ordrag{opacity:.35;animation:none!important}
         <label class="f" id="oppRow">Opacity pressure<input type="range" id="opp" min="0" max="100"><output id="oppOut"></output></label>
         <label class="f" id="flowRow">Flow<input type="range" id="flow" min="1" max="100"><output id="flowOut"></output></label>
         <label class="f" id="hardRow">Hardness<input type="range" id="hard" min="0" max="100"><output id="hardOut"></output></label>
-        <label class="f" id="spaceRow">Spacing<input type="range" id="spacing" min="1" max="60"><output id="spacingOut"></output></label>
+        <label class="f" id="spaceRow">Spacing<input type="range" id="spacing" min="1" max="100"><output id="spacingOut"></output></label>
+        <div class="tipbox" id="tipBox" hidden>
+          <div class="tiphead"><canvas id="tipThumb" width="96" height="96" aria-hidden="true"></canvas><div><b>Brush picture</b><span id="tipName"></span></div></div>
+          <label class="f">Scatter<input type="range" id="dySc" min="0" max="300"><output id="dyScOut"></output></label>
+          <label class="check"><input type="checkbox" id="dySca"><span>Scatter along the stroke too, not just across it</span></label>
+          <label class="f">Count<input type="range" id="dyCnt" min="1" max="16"><output id="dyCntOut"></output></label>
+          <label class="f">Angle<input type="range" id="dyAng" min="-180" max="180"><output id="dyAngOut"></output></label>
+          <label class="check"><input type="checkbox" id="dyAf"><span>Turn with the stroke</span></label>
+          <label class="f">Angle jitter<input type="range" id="dyAj" min="0" max="100"><output id="dyAjOut"></output></label>
+          <label class="f">Size jitter<input type="range" id="dySj" min="0" max="100"><output id="dySjOut"></output></label>
+          <label class="f">Roundness jitter<input type="range" id="dyRj" min="0" max="95"><output id="dyRjOut"></output></label>
+          <button class="btn" id="tipOff">Paint with a round tip instead</button>
+        </div>
         <label class="f" id="grainRow">Grain<input type="range" id="grain" min="0" max="90"><output id="grainOut"></output></label>
         <label class="f" id="tscaleRow">Grain size<input type="range" id="tscale" min="40" max="300"><output id="tscaleOut"></output></label>
         <label class="f" id="smoothRow">Smoothing<input type="range" id="smooth" min="0" max="90"><output id="smoothOut"></output></label>
@@ -1762,7 +1775,7 @@ body.arranging .ordrag{opacity:.35;animation:none!important}
 <script type="application/json" id="embeddedBoard"></script>
 <script id="appMain">
 "use strict";
-const APP_VERSION = "140";
+const APP_VERSION = "141";
 const PRISTINE_HTML = "<!doctype html>\n" + document.documentElement.outerHTML;   // a clean copy of the app, used to save board files
 let W = 1920, H = 1080, DS = 1;   // DS: brush sizes are measured at 1920 wide and scaled to the canvas
 let CW = 960, CH = 540;
@@ -2311,7 +2324,9 @@ function softStrokeCanvas(st) {
   const c0 = st._sc; if (c0 && c0.pts === st.pts && c0.c === st.c) return c0;
   const f = st.sf, a = st.pts, pp = st.pp || [], bb = st.bb || (st.bb = strokeBB(a));
   if (!a.length) return null;
-  const x0 = Math.floor(bb[0]) - 2, y0 = Math.floor(bb[1]) - 2, w = Math.max(1, Math.ceil(bb[2]) - x0 + 2), h = Math.max(1, Math.ceil(bb[3]) - y0 + 2);
+  let mg = 2; if (f.dy) { let mr = 0; for (let i = 2; i < a.length; i += 3) mr = Math.max(mr, a[i]); mg = Math.ceil(mr * (dynReach(f.dy) - 1)) + 2; }
+  const x0 = Math.floor(bb[0]) - mg, y0 = Math.floor(bb[1]) - mg, w = Math.max(1, Math.ceil(bb[2]) - x0 + mg), h = Math.max(1, Math.ceil(bb[3]) - y0 + mg);
+  const dirAt = j => { const i = j * 3, i0 = Math.max(0, i - 3), i1 = Math.min(a.length - 3, i + 3); if (i0 === i1) return 0; return Math.atan2(a[i1 + 1] - a[i0 + 1], a[i1] - a[i0]); };
   const k = w * h > 2.6e6 ? Math.sqrt(2.6e6 / (w * h)) : 1, cw = Math.max(1, Math.round(w * k)), ch = Math.max(1, Math.round(h * k));
   const cv = mkCanvas(cw, ch), x = cv.getContext("2d"), t = { flow: f.fl, flowMin: f.fmn, opMin: f.omn, spacing: f.sp, curve: f.cv };
   const tip = f.tip && TIPS.has(f.tip) ? f.tip : null;
@@ -2322,11 +2337,11 @@ function softStrokeCanvas(st) {
     sgDraw(); x.drawImage(g.cv, 0, 0, cw, ch, 0, 0, cw, ch);
   } else if (f.m === "soft") {
     const m = softMask(cw, ch);
-    for (let i = 0, j = 0; i < a.length; i += 3, j++) { const lv = Math.round(softLevel(t, (pp[j] ?? 255) / 255) * 63); if (!lv) continue; const d = a[i + 2] * 2 * k; if (tip) { const [dw, dh] = tipDrawSize(d, tip); m.drawImage(tipSoftSprite(tip, f.D, lv), (a[i] - x0) * k - dw / 2, (a[i + 1] - y0) * k - dh / 2, dw, dh); continue; } m.drawImage(softSprite(f.D, f.h, lv), (a[i] - x0) * k - d / 2, (a[i + 1] - y0) * k - d / 2, d, d); }
+    for (let i = 0, j = 0; i < a.length; i += 3, j++) { const lv = Math.round(softLevel(t, (pp[j] ?? 255) / 255) * 63); if (!lv) continue; const d = a[i + 2] * 2 * k; if (tip) { const [dw, dh] = tipDrawSize(d, tip), spr = tipSoftSprite(tip, f.D, lv); tipInstances(f.dy, f.seed || 1, j, (a[i] - x0) * k, (a[i + 1] - y0) * k, d, dirAt(j), (cx, cy, q, rn, rot) => drawTipAt(m, spr, cx, cy, dw * q, dh * q * rn, rot)); continue; } m.drawImage(softSprite(f.D, f.h, lv), (a[i] - x0) * k - d / 2, (a[i + 1] - y0) * k - d / 2, d, d); }
     maskToPaint(m, x, 0, 0, cw, ch, 0, 0, st.c);
   } else {
     const spr = tip ? tipColorDab(tip, f.D, st.c) : makeDab(f.D, st.c, f.h);
-    for (let i = 0, j = 0; i < a.length; i += 3, j++) { const p = (pp[j] ?? 255) / 255, d = a[i + 2] * 2 * k, [dw, dh] = tip ? tipDrawSize(d, tip) : [d, d]; x.globalAlpha = (f.fl / 100) * (0.15 + 0.85 * p); x.drawImage(spr, (a[i] - x0) * k - dw / 2, (a[i + 1] - y0) * k - dh / 2, dw, dh); }
+    for (let i = 0, j = 0; i < a.length; i += 3, j++) { const p = (pp[j] ?? 255) / 255, d = a[i + 2] * 2 * k, [dw, dh] = tip ? tipDrawSize(d, tip) : [d, d]; x.globalAlpha = (f.fl / 100) * (0.15 + 0.85 * p); if (tip) tipInstances(f.dy, f.seed || 1, j, (a[i] - x0) * k, (a[i + 1] - y0) * k, d, dirAt(j), (cx, cy, q, rn, rot) => drawTipAt(x, spr, cx, cy, dw * q, dh * q * rn, rot)); else x.drawImage(spr, (a[i] - x0) * k - dw / 2, (a[i + 1] - y0) * k - dh / 2, dw, dh); }
     x.globalAlpha = 1;
   }
   if (f.g > 0) {   // paper grain, lined up with the board so neighboring strokes share it
@@ -2386,18 +2401,44 @@ async function loadTips() { let o = null; try { o = await idbGet("tips"); } catc
 // boards carry the tips their strokes use, so they look the same on another device
 async function boardTipsIn(o) { for (const id in (o && o.tips) || {}) { if (!TIPS.has(id)) { try { const t = await tipFromDataURL(id, o.tips[id].name, o.tips[id].url); t.fromBoard = true; } catch (e) {} } } }
 function noteTipUse(id) { if (!id || !P) return; P.tips = P.tips || {}; if (!P.tips[id]) { const t = TIPS.get(id); if (t) P.tips[id] = { name: t.name, url: t.cv.toDataURL("image/png") }; } }
+// Brush dynamics for picture brushes: scatter, count, angle (fixed, following the stroke, random), size and roundness jitter.
+// Random choices come from a seed per stroke, so a vector stroke redraws exactly the same way every time.
+function mulberry(a) { return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+function hasDyn(dy) { return !!(dy && (dy.sc || dy.cnt > 1 || dy.aj || dy.af || dy.ang || dy.sj || dy.rj)); }
+function tipInstances(dy, seed, idx, x, y, d, dir, cb) {
+  if (!hasDyn(dy)) { cb(x, y, 1, 1, 0); return; }
+  const rng = mulberry((seed ^ Math.imul(idx + 1, 2654435761)) >>> 0);
+  const n = Math.max(1, Math.round((dy.cnt || 1) * (1 - (dy.cj || 0) * rng())));
+  for (let k = 0; k < n; k++) {
+    let ox = 0, oy = 0;
+    if (dy.sc) {
+      const a = (rng() * 2 - 1) * dy.sc * d, b = dy.sca ? (rng() * 2 - 1) * dy.sc * d : 0;
+      ox = -Math.sin(dir) * a + Math.cos(dir) * b; oy = Math.cos(dir) * a + Math.sin(dir) * b;   // across the stroke, and along it if "both axes"
+    }
+    const rot = (dy.ang || 0) * Math.PI / 180 + (dy.af ? dir : 0) + (rng() * 2 - 1) * (dy.aj || 0) * Math.PI;
+    const scl = 1 - (dy.sj || 0) * rng(), rnd = 1 - (dy.rj || 0) * rng();
+    cb(x + ox, y + oy, scl, rnd, rot);
+  }
+}
+function drawTipAt(c, img, cx, cy, dw, dh, rot) {
+  if (!rot) { c.drawImage(img, cx - dw / 2, cy - dh / 2, dw, dh); return; }
+  c.save(); c.translate(cx, cy); c.rotate(rot); c.drawImage(img, -dw / 2, -dh / 2, dw, dh); c.restore();
+}
+function dynReach(dy) { return hasDyn(dy) ? 1 + 2 * (dy.sc || 0) * (dy.sca ? 1.42 : 1) + 0.5 : 1; }   // how far paint can land from the line, in brush widths
 function tipDrawSize(d, id) { const t = TIPS.get(id); return t ? [d, d * t.ar] : [d, d]; }
 function dab(s, x, y) {
   const t = s.t, d = dabSize(s), r = d / 2;
+  if (t.tip) { const a = s.air; if (a.px != null && Math.hypot(x - a.px, y - a.py) > 0.5) a.dir = Math.atan2(y - a.py, x - a.px); a.px = x; a.py = y; if (a.dir == null) a.dir = 0; if (a.seed == null) a.seed = (Math.random() * 4294967296) >>> 0; }
   if (s.vecAir) { s.vecAir.pts.push(Math.round(x * 100) / 100, Math.round(y * 100) / 100, Math.round(r * 100) / 100); s.vecAir.pp.push(Math.round(clamp(s.air.p, 0, 1) * 255)); }
   if (s.soft) {
     const sf = s.soft, v = softLevel(t, s.air.p), lv = Math.round(v * 63);
-    if (lv) { if (t.tip && TIPS.has(t.tip)) { const [dw, dh] = tipDrawSize(d, t.tip); sf.m.drawImage(tipSoftSprite(t.tip, sf.D, lv), x - dw / 2, y - dh / 2, dw, dh); } else if (sf.gl && SG) sgDab(x, y, r, v); else sf.m.drawImage(softSprite(sf.D, t.hard, lv), x - r, y - r, d, d); sf.x0 = Math.min(sf.x0, x - r); sf.y0 = Math.min(sf.y0, y - r); sf.x1 = Math.max(sf.x1, x + r); sf.y1 = Math.max(sf.y1, y + r); }
+    if (lv) { if (t.tip && TIPS.has(t.tip)) { const [dw, dh] = tipDrawSize(d, t.tip), spr = tipSoftSprite(t.tip, sf.D, lv); tipInstances(t.dy, s.air.seed, s.air.n, x, y, d, s.air.dir, (cx, cy, k, rn, rot) => drawTipAt(sf.m, spr, cx, cy, dw * k, dh * k * rn, rot)); } else if (sf.gl && SG) sgDab(x, y, r, v); else sf.m.drawImage(softSprite(sf.D, t.hard, lv), x - r, y - r, d, d); const R = t.tip ? r * dynReach(t.dy) * Math.max(1, TIPS.has(t.tip) ? TIPS.get(t.tip).ar : 1) : r; sf.x0 = Math.min(sf.x0, x - R); sf.y0 = Math.min(sf.y0, y - R); sf.x1 = Math.max(sf.x1, x + R); sf.y1 = Math.max(sf.y1, y + R); }
   } else {
     s.ctx.globalAlpha = (t.flow / 100) * (0.15 + 0.85 * s.air.p);
-    if (t.tip && TIPS.has(t.tip)) { const [dw, dh] = tipDrawSize(d, t.tip); s.ctx.drawImage(s.air.sprite, x - dw / 2, y - dh / 2, dw, dh); }
+    if (t.tip && TIPS.has(t.tip)) { const [dw, dh] = tipDrawSize(d, t.tip); tipInstances(t.dy, s.air.seed, s.air.n, x, y, d, s.air.dir, (cx, cy, k, rn, rot) => drawTipAt(s.ctx, s.air.sprite, cx, cy, dw * k, dh * k * rn, rot)); }
     else s.ctx.drawImage(s.air.sprite, x - r, y - r, d, d);
   }
+  if (t.tip) { s.air.n = (s.air.n || 0) + 1; const R = r * dynReach(t.dy); s.minx = Math.min(s.minx, x - R); s.miny = Math.min(s.miny, y - R); s.maxx = Math.max(s.maxx, x + R); s.maxy = Math.max(s.maxy, y + R); return; }
   s.minx = Math.min(s.minx, x - r); s.miny = Math.min(s.miny, y - r); s.maxx = Math.max(s.maxx, x + r); s.maxy = Math.max(s.maxy, y + r);
 }
 function seg(x0, y0, x1, y1, w, st) {
@@ -2487,7 +2528,7 @@ function endStroke(cancel) {
       const t = s.t, va = s.vecAir;
       if (va.pts.length) {
         const st = { c: S.color, a: t.opacity / 100, pts: va.pts, pp: va.pp, bb: strokeBB(va.pts),
-          sf: { m: t.soft ? "soft" : "build", h: t.hard, fl: t.flow, fmn: t.flowMin ?? 0.15, omn: t.opMin ?? 1, sp: t.spacing || 4, cv: t.curve || 1, g: t.grain || 0, D: Math.max(t.size * DS, 8), tip: t.tip && TIPS.has(t.tip) ? t.tip : undefined } };
+          sf: { m: t.soft ? "soft" : "build", h: t.hard, fl: t.flow, fmn: t.flowMin ?? 0.15, omn: t.opMin ?? 1, sp: t.spacing || 4, cv: t.curve || 1, g: t.grain || 0, D: Math.max(t.size * DS, 8), tip: t.tip && TIPS.has(t.tip) ? t.tip : undefined, dy: t.tip && hasDyn(t.dy) ? t.dy : undefined, seed: t.tip ? s.air.seed : undefined } };
         const before = vstrokes(L), after = s.behind ? [st].concat(before) : before.concat([st]); setVStrokes(L, after); pushUndo({ type: "vec", layer: L, before, after });
       }
     }
@@ -3094,7 +3135,7 @@ function renderTools() {
   $("szDot").style.background = S.tool === "eraser" ? "var(--muted)" : S.color;
   $("toolName").textContent = TOOLNAMES[S.tool];
   if (typeof renderProps === "function") renderProps();
-  const air = S.tool === "airbrush", tex = S.tool === "texture", er = S.tool === "eraser"; $("spaceRow").hidden = $("airPresets").hidden = !air; $("flowRow").hidden = $("hardRow").hidden = !(air || er);
+  renderTipBox(); const air = S.tool === "airbrush", tex = S.tool === "texture", er = S.tool === "eraser"; $("spaceRow").hidden = $("airPresets").hidden = !air; $("flowRow").hidden = $("hardRow").hidden = !(air || er);
   if (er) { const h = t.hard ?? 100, fl = t.flow ?? 50; $("hard").value = h; $("hardOut").value = h >= 100 ? "Hard" : h + "%"; $("flow").value = fl; $("flowOut").value = fl + "%"; }
   $("grainRow").hidden = !(air || tex); $("tscaleRow").hidden = !tex;
   $("softRow").hidden = $("oppRow").hidden = !air;
@@ -6389,7 +6430,7 @@ function savePreset(tool) {
 }
 function usePreset(pr) {
   if (!S.tools[pr.tool]) return;
-  Object.assign(S.tools[pr.tool], pr.tool === "airbrush" ? { soft: false, opMin: 1, flowMin: 0.15, tip: null } : pr.tool === "eraser" ? { hard: 100, flow: 50 } : { taperIn: 0, taperOut: 0, mouseWeight: false }, JSON.parse(JSON.stringify(pr.s)));
+  Object.assign(S.tools[pr.tool], pr.tool === "airbrush" ? { soft: false, opMin: 1, flowMin: 0.15, tip: null, dy: null } : pr.tool === "eraser" ? { hard: 100, flow: 50 } : { taperIn: 0, taperOut: 0, mouseWeight: false }, JSON.parse(JSON.stringify(pr.s)));
   setTool(pr.tool); saveSettings(); renderBrushBar();
   sizePreviewUntil = performance.now() + 700; clearTimeout(sizePrevTimer); sizePrevTimer = setTimeout(requestRender, 720); requestRender();
 }
@@ -7211,6 +7252,30 @@ function abrImage(dv, u, p, w, h, depth, comp) {   // -> gray Uint8Array (w*h)
 }
 function descText(dv, u, at) { const n = dv.getUint32(at); let o = ""; for (let i = 0; i < n; i++) { const c = dv.getUint16(at + 4 + i * 2); if (c) o += String.fromCharCode(c); } return o; }
 function descNum(dv, u, seg0, seg1, key) { const i = findBytes(u, key + "UntF", seg0, seg1); return i < 0 ? null : dv.getFloat64(i + key.length + 8); }
+// Photoshop's shape dynamics and scattering for one brush (jitters are percentages; control 6 or 7 = follow the stroke direction)
+function abrVar(dv, u, st, en, key) {
+  const i = findBytes(u, key + "Objc", st, en); if (i < 0) return { j: 0, c: 0 };
+  const ji = findBytes(u, "jitterUntF#Prc", i, Math.min(en, i + 200)), ci = findBytes(u, "bVTylong", i, Math.min(en, i + 200));
+  return { j: ji >= 0 ? dv.getFloat64(ji + 14) / 100 : 0, c: ci >= 0 ? dv.getInt32(ci + 8) : 0 };
+}
+function abrDynamics(dv, u, st, en, dynOn) {
+  const dy = {}, ai = findBytes(u, "AnglUntF#Ang", st, en); if (ai >= 0) { const a = dv.getFloat64(ai + 12); if (a) dy.ang = -a; }
+  if (dynOn) {
+    const sz = abrVar(dv, u, st, en, "szVr"), an = abrVar(dv, u, st, en, "angleDynamics"), ro = abrVar(dv, u, st, en, "roundnessDynamics");
+    if (sz.j) dy.sj = clamp(sz.j, 0, 1);
+    if (an.j) dy.aj = clamp(an.j, 0, 1);
+    if (an.c === 6 || an.c === 7) dy.af = true;
+    if (ro.j) dy.rj = clamp(ro.j, 0, 0.95);
+  }
+  const us = findBytes(u, "useScatterbool", st, en);
+  if (us >= 0 && u[us + 14] === 1) {
+    const si = findBytes(u, "SpcnUntF#Prc", us, en); if (si >= 0) dy.sc = clamp(dv.getFloat64(si + 12) / 100, 0, 10);
+    const ci = findBytes(u, "Cnt doub", us, en); if (ci >= 0) dy.cnt = clamp(Math.round(dv.getFloat64(ci + 8)), 1, 16);
+    const bi = findBytes(u, "bothAxesbool", us, en); if (bi >= 0) dy.sca = u[bi + 12] === 1;
+    const cj = abrVar(dv, u, us, en, "countDynamics"); if (cj.j) dy.cj = clamp(cj.j, 0, 1);
+  }
+  return hasDyn(dy) ? dy : null;
+}
 function parseABR(buf, fileName) {
   const dv = new DataView(buf), u = new Uint8Array(buf), ver = dv.getUint16(0), base = (fileName || "Brush").replace(/\.[^.]+$/, "");
   const presets = [], notes = new Set();
@@ -7262,8 +7327,10 @@ function parseABR(buf, fileName) {
       let tip = null; if (key && tips[key]) { const T = tips[key]; tip = tipFromGray(T.g, T.w, T.h, name).id; used.add(key); }
       else if (key) return;   // a brush whose picture wasn't in the file
       if (findBytes(u, "dualBrush", st, en) >= 0 && findBytes(u, "useDualBrushbool\x01", st, en) >= 0) notes.add("dual brush");
-      if (findBytes(u, "useScatterbool\x01", st, en) >= 0) notes.add("scattering");
-      presets.push(mk(name, tip, dm ?? (key ? Math.max(tips[key].w, tips[key].h) : 30), sp ?? 25, tip ? 100 : hd ?? 100, dynOn && md != null ? md / 100 : null));
+
+      const pr = mk(name, tip, dm ?? (key ? Math.max(tips[key].w, tips[key].h) : 30), sp ?? 25, tip ? 100 : hd ?? 100, dynOn && md != null ? md / 100 : null);
+      if (tip) pr.s.dy = abrDynamics(dv, u, st, en, dynOn);
+      presets.push(pr);
     });
   }
   // tips the description didn't mention still come in, with simple settings
@@ -7345,7 +7412,11 @@ async function kppToPreset(bytes, tipsByName, notes) {
   }
   const pressSize = m.PressureSize === "true" && m.SizeUseCurve !== "false", minS = pressSize ? curveStart(m.SizeSensor) : null;
   const opPress = m.PressureOpacity === "true" || m.OpacityUseCurve === "true", minO = opPress ? curveStart(m.OpacitySensor) : null;
-  return { id: uid(), tool: "airbrush", name: name.replace(/^[a-z]\)_/i, "").replace(/_/g, " "), s: { size: clamp(Math.round(size), 1, 400), opacity: clamp(Math.round(+(m.OpacityValue ?? 1) * 100), 5, 100), min: minS != null ? Math.max(0.02, minS) : 1, soft: true, opMin: minO != null ? Math.max(0.05, minO) : 1, flow: clamp(Math.round(+(m.FlowValue ?? 1) * 100), 1, 100), flowMin: 0.6, hard, spacing: clamp(Math.round(spacingF * 100), 1, 100), grain: 0, curve: 1, tip } };
+  const dy = {}, ang = +(bd.getAttribute("angle") || 0); if (ang) dy.ang = -ang * 180 / Math.PI;
+  if (m.PressureScatter === "true") { dy.sc = clamp(+(m.ScatterValue ?? 1), 0, 5) / 2; dy.sca = m["Scattering/AxisX"] === "true" && m["Scattering/AxisY"] === "true"; }
+  if (m.PressureRotation === "true") { const rs = m.RotationSensor || ""; if (/drawingangle/.test(rs)) dy.af = true; if (/"random"|id="random"/.test(rs)) dy.aj = clamp(+(m.RotationValue ?? 1), 0, 1); }
+  if (/id="random"/.test(m.SizeSensor || "") && m.PressureSize === "true") dy.sj = 0.5;
+  return { id: uid(), tool: "airbrush", name: name.replace(/^[a-z]\)_/i, "").replace(/_/g, " "), s: { size: clamp(Math.round(size), 1, 400), opacity: clamp(Math.round(+(m.OpacityValue ?? 1) * 100), 5, 100), min: minS != null ? Math.max(0.02, minS) : 1, soft: true, opMin: minO != null ? Math.max(0.05, minO) : 1, flow: clamp(Math.round(+(m.FlowValue ?? 1) * 100), 1, 100), flowMin: 0.6, hard, spacing: clamp(Math.round(spacingF * 100), 1, 100), grain: 0, curve: 1, tip, dy: tip && hasDyn(dy) ? dy : null } };
 }
 async function tipFileToTip(name, bytes) {
   const low = name.toLowerCase(), buf = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength), base = name.split("/").pop();
@@ -7972,6 +8043,39 @@ function springBack() {
 document.addEventListener("keyup", e => { if (e.key === "Alt") springBack(); }, true);
 window.addEventListener("blur", () => { if (springFrom) { springPending = false; const t = springFrom; springFrom = null; setTool(t); } });
 document.addEventListener("pointerup", () => { if (springPending) setTimeout(springBack, 0); }, true);
+
+/* ---------- v141: picture-brush controls in Properties ---------- */
+function renderTipBox() {
+  const t = S.tools.airbrush, on = S.tool === "airbrush" && t.tip && TIPS.has(t.tip), box = $("tipBox"); if (!box) return;
+  box.hidden = !on; if (!on) return;
+  const tip = TIPS.get(t.tip), dy = t.dy || {}, c = $("tipThumb").getContext("2d");
+  c.fillStyle = "#fff"; c.fillRect(0, 0, 96, 96); const k = Math.min(88 / tip.cv.width, 88 / tip.cv.height), w = tip.cv.width * k, h = tip.cv.height * k;
+  const spr = tipColorDab(t.tip, Math.max(w, 8), "#1b1b1b"); c.drawImage(spr, (96 - w) / 2, (96 - h) / 2, w, h);
+  $("tipName").textContent = tip.name;
+  const set = (id, v, out) => { $(id).value = v; $(id + "Out").textContent = out; };
+  set("dySc", Math.round((dy.sc || 0) * 100), Math.round((dy.sc || 0) * 100) + "%");
+  set("dyCnt", dy.cnt || 1, dy.cnt || 1);
+  set("dyAng", Math.round(dy.ang || 0), Math.round(dy.ang || 0) + "°");
+  set("dyAj", Math.round((dy.aj || 0) * 100), Math.round((dy.aj || 0) * 100) + "%");
+  set("dySj", Math.round((dy.sj || 0) * 100), Math.round((dy.sj || 0) * 100) + "%");
+  set("dyRj", Math.round((dy.rj || 0) * 100), Math.round((dy.rj || 0) * 100) + "%");
+  $("dySca").checked = !!dy.sca; $("dyAf").checked = !!dy.af;
+}
+function setDy(key, v) {
+  const t = S.tools.airbrush; t.dy = Object.assign({}, t.dy || {}, { [key]: v });
+  if (!hasDyn(t.dy) && !t.dy.sca) t.dy = null;
+  saveSettings(); renderTipBox(); sizePreviewUntil = performance.now() + 600; requestRender();
+}
+$("dySc").oninput = e => setDy("sc", +e.target.value / 100);
+$("dyCnt").oninput = e => setDy("cnt", +e.target.value);
+$("dyAng").oninput = e => setDy("ang", +e.target.value);
+$("dyAj").oninput = e => setDy("aj", +e.target.value / 100);
+$("dySj").oninput = e => setDy("sj", +e.target.value / 100);
+$("dyRj").oninput = e => setDy("rj", +e.target.value / 100);
+$("dySca").onchange = e => setDy("sca", e.target.checked);
+$("dyAf").onchange = e => setDy("af", e.target.checked);
+$("tipOff").onclick = () => { const t = S.tools.airbrush; t.tip = null; t.dy = null; saveSettings(); renderTipBox(); renderBrushBar(); toast("The Airbrush paints with a round tip again. Pick the brush in the palette to get the picture back."); };
+renderTipBox();
 $("appVer").textContent = "v" + APP_VERSION;
 
 /* ---------- menu bar: every command in one place, as a backup to the buttons ---------- */
