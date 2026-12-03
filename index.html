@@ -83,6 +83,8 @@ svg{display:block}
 .logo svg{width:16px;height:16px}
 .appname{font-weight:600;font-size:13px;letter-spacing:.01em;white-space:nowrap}
 .slash{color:var(--faint)}
+.verbadge{flex:none;font:600 11px/1 var(--mono);color:var(--muted);background:transparent;border:1px solid var(--rule);border-radius:999px;padding:4px 7px;cursor:pointer;white-space:nowrap}
+.verbadge:hover{color:var(--ink);border-color:currentColor}
 .name{font-weight:500;background:transparent;border:1px solid transparent;border-radius:6px;padding:5px 7px;width:10em;min-width:0;color:var(--ink)}
 .name:hover{border-color:var(--rule)}
 .name:focus{border-color:var(--blue);outline:none;background:var(--well)}
@@ -1053,7 +1055,7 @@ body.arranging .ordrag{opacity:.35;animation:none!important}
 <div class="app" id="app">
   <header class="bar">
     <nav class="menubar" id="menubar" role="menubar" aria-label="Menus"><button class="scmenubtn" id="scMenuBtn" hidden aria-expanded="false" data-tip="Your script. Point at it (or tap) to drop it down."><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 2.6H15L19.4 7V20A1.4 1.4 0 0 1 18 21.4H5A1.4 1.4 0 0 1 3.6 20V4A1.4 1.4 0 0 1 5 2.6Z" fill="url(#ic-paper)" stroke="rgba(0,0,0,.55)" stroke-width=".6"/><path d="M6.4 9.4H14M6.4 11.8H16.6M9.4 14.6H13.6M7.6 17H15.4" stroke="#2a2f37" stroke-width="1.1" stroke-linecap="round"/><path d="M6.4 9.4H10" stroke="#ef4b4b" stroke-width="1.3" stroke-linecap="round"/></svg><span>Script</span><span class="scmn" id="scMenuName"></span><svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 10l5 5 5-5"/></svg></button></nav>
-    <div class="brand"><span class="logo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="8" height="7" rx="1"/><rect x="13" y="4" width="8" height="7" rx="1"/><rect x="3" y="13" width="8" height="7" rx="1"/><path d="M14.5 15.5l5 1.5-5 1.5z" fill="currentColor"/></svg></span><span class="appname">Storywerx</span><span class="slash">/</span></div>
+    <div class="brand"><span class="logo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="8" height="7" rx="1"/><rect x="13" y="4" width="8" height="7" rx="1"/><rect x="3" y="13" width="8" height="7" rx="1"/><path d="M14.5 15.5l5 1.5-5 1.5z" fill="currentColor"/></svg></span><span class="appname">Storywerx</span><button class="verbadge" id="verBadge" title="Storywerx version. Click for help.">v</button><span class="slash">/</span></div>
     <button class="ib" id="newBoardTopBtn" data-tip="Start a new storyboard. The one on screen is kept as a backup."><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 2.6H14L18.4 7V20A1.4 1.4 0 0 1 17 21.4H5A1.4 1.4 0 0 1 3.6 20V4A1.4 1.4 0 0 1 5 2.6Z" fill="url(#ic-paper)" stroke="rgba(0,0,0,.55)" stroke-width=".6" stroke-linejoin="round"/><path d="M14 2.6V7H18.4" fill="#c9d1db" stroke="rgba(0,0,0,.55)" stroke-width=".6" stroke-linejoin="round"/><rect x="5.6" y="9" width="4.4" height="3.4" rx=".5" fill="#8fd0ff"/><rect x="11" y="9" width="4.4" height="3.4" rx=".5" fill="#8fd0ff"/><rect x="5.6" y="13.6" width="4.4" height="3.4" rx=".5" fill="#8fd0ff"/><circle cx="17.6" cy="17.8" r="4.4" fill="url(#ic-green)" stroke="rgba(0,0,0,.55)" stroke-width=".6" stroke-linejoin="round"/><path d="M17.6 15.6V20M15.4 17.8H19.8" stroke="#fff" stroke-width="1.5" stroke-linecap="round"/></svg></button>
     <input class="name" id="projName" aria-label="Project name" value="Untitled board"><span class="fname" id="fileName" hidden></span>
     <span class="sep"></span>
@@ -2343,7 +2345,7 @@ body.arranging .ordrag{opacity:.35;animation:none!important}
 </script>
 <script id="appMain">
 "use strict";
-const APP_VERSION = "142";
+const APP_VERSION = "143";
 const PRISTINE_HTML = "<!doctype html>\n" + document.documentElement.outerHTML;   // a clean copy of the app, used to save board files
 let W = 1920, H = 1080, DS = 1;   // DS: brush sizes are measured at 1920 wide and scaled to the canvas
 let CW = 960, CH = 540;
@@ -8734,7 +8736,7 @@ function renderSketchBox() {
   sel.value = S.tools.sketch.sw in SWP ? S.tools.sketch.sw : "texture10";
 }
 $("swPreset").onchange = e => { const t = S.tools.sketch, b = SWP[e.target.value]; t.sw = e.target.value; if (b) t.size = b.size; saveSettings(); renderTools(); renderBrushBar(); };
-$("appVer").textContent = "v" + APP_VERSION;
+$("appVer").textContent = "Version " + APP_VERSION; $("verBadge").textContent = "v" + APP_VERSION; $("verBadge").addEventListener("click", openHelp);
 
 /* ---------- menu bar: every command in one place, as a backup to the buttons ---------- */
 (function () {
